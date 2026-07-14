@@ -74,25 +74,29 @@ fn normalize_settings(mut next: AppSettings) -> AppSettings {
     next
 }
 
-/// 同步 Bing：写元数据 → 按配置下载文件并记路径 → 可选扫描本地目录
-pub fn sync_from_bing_inner(state: &AppState) -> AppResult<SyncResult> {
+/// 同步 Bing：写元数据 → 检查本地文件 → 缺失则下载并记路径 → 可选扫描本地目录
+/// `force_download`: 启动静默同步时强制补齐本地文件（忽略「同步时下载」开关）
+pub fn sync_from_bing_inner(state: &AppState, force_download: bool) -> AppResult<SyncResult> {
     let images = bing::fetch_archive_max("zh-CN")?;
     let settings = state.settings.lock().clone();
     let save_dir = PathBuf::from(&settings.save_directory);
     let quality = Quality::from_settings(&settings.image_quality);
+    let should_download = force_download || settings.auto_download_on_sync;
 
     let mut downloaded = 0u32;
     let mut local_imported = 0u32;
 
     let upserted = state.with_db(|conn| {
+        // 1) 元数据：库中没有则插入，有则更新
         let n = db::upsert_bing_images(conn, &images)?;
 
-        if settings.auto_download_on_sync {
+        // 2) 本地文件：库/磁盘没有则下载
+        if should_download {
             for img in &images {
                 let Some(id) = db::get_id_by_startdate(conn, &img.startdate)? else {
                     continue;
                 };
-                // 缩略图：列表展示
+                // 缩略图
                 if download::ensure_image(
                     conn,
                     id,
@@ -105,13 +109,13 @@ pub fn sync_from_bing_inner(state: &AppState) -> AppResult<SyncResult> {
                 {
                     downloaded += 1;
                 }
-                // 配置质量：完整文件路径入库
+                // 配置质量
                 if download::ensure_image(conn, id, &img.startdate, &img.url, quality, &save_dir)
                     .is_ok()
                 {
                     downloaded += 1;
                 }
-                // 另存一份 1080P 便于预览（UHD 模式下）
+                // UHD 时额外缓存 1080P 供预览
                 if quality == Quality::Uhd {
                     let _ = download::ensure_image(
                         conn,
@@ -162,7 +166,7 @@ pub async fn save_settings(
 #[tauri::command]
 pub async fn sync_bing(state: State<'_, Arc<AppState>>) -> AppResult<SyncResult> {
     let st = state.inner().clone();
-    run_blocking(move || sync_from_bing_inner(&st)).await
+    run_blocking(move || sync_from_bing_inner(&st, false)).await
 }
 
 #[tauri::command]

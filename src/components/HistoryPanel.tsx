@@ -345,18 +345,6 @@ export function HistoryPanel({ refreshToken, onApplied, onError }: Props) {
 
   return (
     <div className="flex flex-col gap-2">
-      <div className="flex items-baseline justify-between gap-2 px-0.5">
-        <div>
-          <h2 className="text-[13px] font-semibold text-slate-900">历史图库</h2>
-          <p className="mt-0.5 text-[11px] text-slate-500">
-            点击查看大图 · ← → 可切换
-          </p>
-        </div>
-        <span className="shrink-0 text-[11px] text-slate-500">
-          {items.length}/{total}
-        </span>
-      </div>
-
       <div className="flex flex-col gap-1.5">
         {items.map((item) => (
           <div key={item.id} className="history-row">

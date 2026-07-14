@@ -113,15 +113,16 @@ pub fn run() {
                 }
             });
 
+            // 启动静默：拉最近 ~7 天，库中无则插入，本地无则下载
             let handle_boot = app.handle().clone();
             let state_boot = state.clone();
             thread::spawn(move || {
-                match commands::sync_from_bing_inner(&state_boot) {
+                match commands::sync_from_bing_inner(&state_boot, true) {
                     Ok(r) => eprintln!(
-                        "启动同步完成: upserted={}, downloaded={}, local={}",
+                        "启动静默同步: upserted={}, downloaded={}, local={}",
                         r.upserted, r.downloaded, r.local_imported
                     ),
-                    Err(e) => eprintln!("启动同步失败: {e}"),
+                    Err(e) => eprintln!("启动静默同步失败: {e}"),
                 }
                 let _ = handle_boot.emit("sync-done", ());
             });

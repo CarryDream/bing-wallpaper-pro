@@ -1,4 +1,4 @@
-import { Button, Spinner, Tabs } from "@heroui/react";
+import { Tabs } from "@heroui/react";
 import { listen } from "@tauri-apps/api/event";
 import {
   isPermissionGranted,
@@ -6,17 +6,15 @@ import {
   sendNotification,
 } from "@tauri-apps/plugin-notification";
 import { useCallback, useEffect, useState } from "react";
-import { getSettings, syncBing } from "./api";
+import { getSettings } from "./api";
 import { HistoryPanel } from "./components/HistoryPanel";
 import { SettingsPanel } from "./components/SettingsPanel";
 import { TodayPanel } from "./components/TodayPanel";
 import type { SetWallpaperResult } from "./types";
-import logoUrl from "./assets/logo.png";
 
 export default function App() {
   const [tab, setTab] = useState("today");
   const [refreshToken, setRefreshToken] = useState(0);
-  const [syncing, setSyncing] = useState(false);
   const [status, setStatus] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notifyEnabled, setNotifyEnabled] = useState(true);
@@ -69,9 +67,9 @@ export default function App() {
     let unlistenUpdate: (() => void) | undefined;
 
     (async () => {
+      // 后端启动线程静默同步完成后刷新 UI（不弹状态文案）
       unlistenSync = await listen("sync-done", () => {
         bump();
-        setStatus("已同步最新数据");
       });
       unlistenUpdate = await listen<SetWallpaperResult>(
         "wallpaper-updated",
@@ -82,20 +80,7 @@ export default function App() {
       );
     })();
 
-    // 后台静默同步：不阻塞首屏渲染；后端 boot 线程也会同步
-    void (async () => {
-      try {
-        setSyncing(true);
-        await syncBing();
-        bump();
-      } catch (e) {
-        console.warn(e);
-      } finally {
-        setSyncing(false);
-      }
-    })();
-
-    // 立刻尝试读本地库，不等待网络
+    // 立刻读本地库；后台静默同步由 Rust 启动线程负责
     bump();
 
     return () => {
@@ -104,56 +89,8 @@ export default function App() {
     };
   }, [bump, onApplied]);
 
-  const handleSync = async () => {
-    setSyncing(true);
-    setError(null);
-    try {
-      const r = await syncBing();
-      bump();
-      setStatus(
-        `已同步 ${r.upserted} 条 · 下载 ${r.downloaded} 个文件` +
-          (r.localImported > 0 ? ` · 本地 ${r.localImported}` : ""),
-      );
-    } catch (e) {
-      onError(String(e));
-    } finally {
-      setSyncing(false);
-    }
-  };
-
   return (
     <div className="app-shell">
-      <header className="app-header">
-        <div className="flex min-w-0 items-center gap-2">
-          <img
-            src={logoUrl}
-            alt=""
-            width={22}
-            height={22}
-            className="shrink-0 rounded-[6px] shadow-sm"
-          />
-          <div className="min-w-0 leading-tight">
-            <h1 className="truncate text-[13px] font-semibold tracking-tight text-slate-900">
-              Bing 壁纸 Pro
-            </h1>
-          </div>
-        </div>
-        <Button
-          size="sm"
-          variant="secondary"
-          isPending={syncing}
-          onPress={handleSync}
-          className="h-7 min-h-7 shrink-0 px-2.5 text-[12px]"
-        >
-          {({ isPending }) => (
-            <>
-              {isPending ? <Spinner color="current" size="sm" /> : null}
-              {isPending ? "同步中" : "同步"}
-            </>
-          )}
-        </Button>
-      </header>
-
       {(status || error) && (
         <div className={`status-bar ${error ? "err" : "ok"}`}>
           {error || status}
