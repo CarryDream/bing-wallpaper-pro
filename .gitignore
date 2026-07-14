@@ -1,0 +1,26 @@
+# dependencies
+node_modules/
+
+# build
+dist/
+src-tauri/target/
+src-tauri/gen/schemas/
+
+# logs / cache
+*.log
+npm-debug.log*
+.DS_Store
+Thumbs.db
+
+# editor / env
+.idea/
+.vscode/
+*.swp
+.env
+.env.*
+!.env.example
+
+# local tooling
+.turbo/
+.cache/
+
