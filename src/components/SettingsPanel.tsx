@@ -113,7 +113,6 @@ export function SettingsPanel({ onSaved, onError, onSettingsChanged }: Props) {
       autoCheckInterval: 2,
       imageQuality: "UHD",
       defaultMode: "both",
-      showNotifications: true,
       downloadHistoryDays: 60,
       showLocalDirectory: false,
       autoDownloadOnSync: true,
@@ -288,25 +287,6 @@ export function SettingsPanel({ onSaved, onError, onSettingsChanged }: Props) {
               })
             }
           />
-        </div>
-
-        <div className="settings-row">
-          <div className="settings-label">
-            <strong>更新通知</strong>
-            <span>壁纸变化时提示</span>
-          </div>
-          <Switch
-            size="sm"
-            isSelected={settings.showNotifications}
-            onChange={(v) => setSettings({ ...settings, showNotifications: v })}
-            aria-label="更新通知"
-          >
-            <Switch.Content>
-              <Switch.Control>
-                <Switch.Thumb />
-              </Switch.Control>
-            </Switch.Content>
-          </Switch>
         </div>
 
         <div className="settings-row">

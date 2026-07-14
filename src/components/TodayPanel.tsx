@@ -11,11 +11,10 @@ import type { WallpaperItem } from "../types";
 
 interface Props {
   refreshToken: number;
-  onApplied: (msg: string) => void;
   onError: (msg: string) => void;
 }
 
-export function TodayPanel({ refreshToken, onApplied, onError }: Props) {
+export function TodayPanel({ refreshToken, onError }: Props) {
   const [item, setItem] = useState<WallpaperItem | null>(null);
   const [preview, setPreview] = useState<string>();
   const [loading, setLoading] = useState(true);
@@ -54,9 +53,7 @@ export function TodayPanel({ refreshToken, onApplied, onError }: Props) {
     try {
       const result = await setWallpaper(item.id, "both");
       toast.close(loadingId);
-      const msg = `已设为壁纸：${result.title}`;
-      toast.success(msg);
-      onApplied(msg);
+      toast.success(`已设为壁纸：${result.title}`);
     } catch (e) {
       toast.close(loadingId);
       onError(String(e));
