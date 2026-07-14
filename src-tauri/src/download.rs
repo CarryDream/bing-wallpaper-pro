@@ -104,6 +104,22 @@ pub fn ensure_image(
         return Ok(path);
     }
 
+    // 本地导入的条目可能没有 bing_url，只能使用已有文件
+    if bing_url.trim().is_empty() {
+        // 尝试同日期其它质量文件
+        for q in [Quality::Uhd, Quality::P1080, Quality::Thumb] {
+            if let Some(p) = db::get_local_file(conn, wallpaper_id, q.as_str())? {
+                let pb = PathBuf::from(&p);
+                if pb.exists() {
+                    return Ok(pb);
+                }
+            }
+        }
+        return Err(AppError::msg(format!(
+            "本地图 {startdate} 无可用文件，且无 Bing 地址可重新下载"
+        )));
+    }
+
     let url = build_image_url(bing_url, quality);
     match download_bytes(&url) {
         Ok(bytes) => {

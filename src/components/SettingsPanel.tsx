@@ -183,7 +183,7 @@ export function SettingsPanel({ onSaved, onError, onSettingsChanged }: Props) {
         <div className="settings-row">
           <div className="settings-label">
             <strong>历史展示</strong>
-            <span>一次加载最近 N 天</span>
+            <span>列表优先展示最近 N 条，可点加载更多</span>
           </div>
           <Input
             type="number"

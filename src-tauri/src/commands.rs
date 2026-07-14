@@ -85,8 +85,16 @@ pub async fn save_settings(
 pub async fn sync_bing(state: State<'_, Arc<AppState>>) -> AppResult<u32> {
     let st = state.inner().clone();
     run_blocking(move || {
-        let images = bing::fetch_archive(7, "zh-CN")?;
-        let n = st.with_db(|conn| db::upsert_bing_images(conn, &images))?;
+        // 尽量拉满 Bing 可公开获取的天数（约 7~8 天）
+        let images = bing::fetch_archive_max("zh-CN")?;
+        let settings = st.settings.lock().clone();
+        let save_dir = PathBuf::from(&settings.save_directory);
+        let n = st.with_db(|conn| {
+            let upserted = db::upsert_bing_images(conn, &images)?;
+            // 扫描本地目录，把旧缓存/迁移图补进图库
+            let _ = db::import_local_directory(conn, &save_dir);
+            Ok(upserted)
+        })?;
         Ok(n as u32)
     })
     .await
@@ -102,9 +110,16 @@ pub async fn list_history(
     run_blocking(move || {
         let settings = st.settings.lock().clone();
         let quality = Quality::from_settings(&settings.image_quality).as_str();
-        let limit = limit.unwrap_or(settings.download_history_days).max(1);
+        // 默认按设置展示天数；前端可传更大 limit 做「加载更多」
+        // 下限 1，上限 500，避免一次拉爆
+        let limit = limit
+            .unwrap_or(settings.download_history_days.max(30))
+            .clamp(1, 500);
         let offset = offset.unwrap_or(0);
         st.with_db(|conn| {
+            // 列表前顺带扫一次本地目录（很快，幂等）
+            let save_dir = PathBuf::from(&settings.save_directory);
+            let _ = db::import_local_directory(conn, &save_dir);
             let total = db::count_wallpapers(conn)?;
             let items = db::list_wallpapers(conn, limit, offset, quality)?;
             Ok(HistoryPage { items, total })

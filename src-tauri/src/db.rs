@@ -264,3 +264,86 @@ pub fn record_apply(
     )?;
     Ok(())
 }
+
+/// 扫描保存目录中的 Bing_YYYYMMDD_*.jpg，把本地已有图片补进图库。
+/// 适合从旧版 Python 工具迁移，或长期缓存目录。
+pub fn import_local_directory(conn: &Connection, save_dir: &Path) -> AppResult<usize> {
+    if !save_dir.is_dir() {
+        return Ok(0);
+    }
+
+    let now = Local::now().format("%Y-%m-%d %H:%M:%S").to_string();
+    let mut added = 0usize;
+
+    let entries = match std::fs::read_dir(save_dir) {
+        Ok(e) => e,
+        Err(_) => return Ok(0),
+    };
+
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if !path.is_file() {
+            continue;
+        }
+        let name = match path.file_name().and_then(|s| s.to_str()) {
+            Some(n) => n,
+            None => continue,
+        };
+
+        // Bing_20260714_UHD.jpg / _1080P.jpg / _thumb.jpg
+        let Some(rest) = name.strip_prefix("Bing_") else {
+            continue;
+        };
+        let Some(stem) = rest.strip_suffix(".jpg").or_else(|| rest.strip_suffix(".JPG")) else {
+            continue;
+        };
+        let (date, quality) = if let Some(d) = stem.strip_suffix("_UHD") {
+            (d, "UHD")
+        } else if let Some(d) = stem.strip_suffix("_1080P") {
+            (d, "1080P")
+        } else if let Some(d) = stem.strip_suffix("_thumb") {
+            (d, "thumb")
+        } else {
+            continue;
+        };
+
+        if date.len() != 8 || !date.chars().all(|c| c.is_ascii_digit()) {
+            continue;
+        }
+
+        // ensure wallpaper row
+        conn.execute(
+            r#"
+            INSERT INTO wallpapers (startdate, title, copyright, bing_url, source, created_at, updated_at)
+            VALUES (?1, ?2, NULL, '', 'local', ?3, ?3)
+            ON CONFLICT(startdate) DO NOTHING
+            "#,
+            params![date, format!("本地壁纸 {date}"), now],
+        )?;
+
+        let wallpaper_id: i64 = conn.query_row(
+            "SELECT id FROM wallpapers WHERE startdate = ?1",
+            params![date],
+            |r| r.get(0),
+        )?;
+
+        let size = std::fs::metadata(&path).map(|m| m.len()).unwrap_or(0);
+        let path_str = path.to_string_lossy().to_string();
+        let changed = conn.execute(
+            r#"
+            INSERT INTO local_files (wallpaper_id, quality, file_path, file_size, downloaded_at)
+            VALUES (?1, ?2, ?3, ?4, ?5)
+            ON CONFLICT(wallpaper_id, quality) DO UPDATE SET
+                file_path = excluded.file_path,
+                file_size = excluded.file_size,
+                downloaded_at = excluded.downloaded_at
+            "#,
+            params![wallpaper_id, quality, path_str, size as i64, now],
+        )?;
+        if changed > 0 {
+            added += 1;
+        }
+    }
+
+    Ok(added)
+}
