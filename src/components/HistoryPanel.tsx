@@ -333,15 +333,19 @@ export function HistoryPanel({ refreshToken, onApplied, onError }: Props) {
       mode === "left" ? "左屏" : mode === "right" ? "右屏" : "全屏";
     setBusyId(item.id);
     setBusyMode(mode);
+    const loadingId = toast(`正在设置${modeText}…`, {
+      isLoading: true,
+      timeout: 0,
+    });
     try {
-      const result = await toast.promise(setWallpaper(item.id, mode), {
-        loading: `正在设置${modeText}…`,
-        success: (r) => `已应用到${modeText}：${r.title}`,
-        error: (e) => String(e),
-      });
-      onApplied(`已应用到${modeText}：${result.title}`);
-    } catch {
-      // toast.promise already shows error
+      const result = await setWallpaper(item.id, mode);
+      toast.close(loadingId);
+      const msg = `已应用到${modeText}：${result.title}`;
+      toast.success(msg);
+      onApplied(msg);
+    } catch (e) {
+      toast.close(loadingId);
+      onError(String(e));
     } finally {
       setBusyId(null);
       setBusyMode(null);

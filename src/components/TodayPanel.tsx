@@ -47,15 +47,19 @@ export function TodayPanel({ refreshToken, onApplied, onError }: Props) {
   const applyToday = async () => {
     if (!item || applying) return;
     setApplying(true);
+    const loadingId = toast("正在设置壁纸…", {
+      isLoading: true,
+      timeout: 0,
+    });
     try {
-      const result = await toast.promise(setWallpaper(item.id, "both"), {
-        loading: "正在设置壁纸…",
-        success: (r) => `已设为壁纸：${r.title}`,
-        error: (e) => String(e),
-      });
-      onApplied(`已设为壁纸：${result.title}`);
-    } catch {
-      // error toast already shown by toast.promise
+      const result = await setWallpaper(item.id, "both");
+      toast.close(loadingId);
+      const msg = `已设为壁纸：${result.title}`;
+      toast.success(msg);
+      onApplied(msg);
+    } catch (e) {
+      toast.close(loadingId);
+      onError(String(e));
     } finally {
       setApplying(false);
     }
