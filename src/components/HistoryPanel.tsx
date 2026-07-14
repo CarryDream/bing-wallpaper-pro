@@ -261,7 +261,6 @@ function Lightbox({
           </Button>
         </div>
       </div>
-      <div className="lightbox-hint">← → 切换 · Esc 关闭 · 点击两侧空白关闭</div>
     </div>
   );
 }

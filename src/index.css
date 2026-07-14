@@ -299,9 +299,3 @@ body {
   background: rgba(255, 255, 255, 0.22);
 }
 
-.lightbox-hint {
-  font-size: 10px;
-  color: rgba(255, 255, 255, 0.35);
-  padding: 0 14px 10px;
-  text-align: center;
-}
