@@ -164,9 +164,8 @@ body {
   }
 }
 
-/* 静默同步时，其它 toast 往上错开一点 */
-.silent-sync-badge + .compact-toast-stack,
-.app-shell:has(.silent-sync-badge) .compact-toast-stack {
+/* 静默同步指示显示时，操作 toast 往上错开 */
+body:has(.silent-sync-badge) .compact-toast-stack {
   bottom: 52px;
 }
 
