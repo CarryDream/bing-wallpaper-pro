@@ -1,4 +1,4 @@
-import { Tabs } from "@heroui/react";
+import { Tabs, toast } from "@heroui/react";
 import { listen } from "@tauri-apps/api/event";
 import {
   isPermissionGranted,
@@ -15,21 +15,13 @@ import type { SetWallpaperResult } from "./types";
 export default function App() {
   const [tab, setTab] = useState("today");
   const [refreshToken, setRefreshToken] = useState(0);
-  const [status, setStatus] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
   const [notifyEnabled, setNotifyEnabled] = useState(true);
 
   const bump = useCallback(() => setRefreshToken((n) => n + 1), []);
 
-  const onError = useCallback((msg: string) => {
-    setError(msg);
-    setStatus(null);
-  }, []);
-
+  /** 仅系统通知（不弹 toast，避免与 toast.promise 重复） */
   const onApplied = useCallback(
     async (msg: string) => {
-      setError(null);
-      setStatus(msg);
       if (!notifyEnabled) return;
       try {
         let granted = await isPermissionGranted();
@@ -47,6 +39,10 @@ export default function App() {
     [notifyEnabled],
   );
 
+  const onError = useCallback((msg: string) => {
+    toast.danger(msg);
+  }, []);
+
   useEffect(() => {
     getSettings()
       .then((s) => setNotifyEnabled(s.showNotifications))
@@ -54,33 +50,24 @@ export default function App() {
   }, [refreshToken]);
 
   useEffect(() => {
-    if (!status && !error) return;
-    const t = window.setTimeout(() => {
-      setStatus(null);
-      setError(null);
-    }, 3200);
-    return () => window.clearTimeout(t);
-  }, [status, error]);
-
-  useEffect(() => {
     let unlistenSync: (() => void) | undefined;
     let unlistenUpdate: (() => void) | undefined;
 
     (async () => {
-      // 后端启动线程静默同步完成后刷新 UI（不弹状态文案）
       unlistenSync = await listen("sync-done", () => {
         bump();
       });
       unlistenUpdate = await listen<SetWallpaperResult>(
         "wallpaper-updated",
         (e) => {
-          void onApplied(`自动更新：${e.payload.title}`);
+          const msg = `自动更新：${e.payload.title}`;
+          toast.success(msg);
+          void onApplied(msg);
           bump();
         },
       );
     })();
 
-    // 立刻读本地库；后台静默同步由 Rust 启动线程负责
     bump();
 
     return () => {
@@ -91,12 +78,6 @@ export default function App() {
 
   return (
     <div className="app-shell">
-      {(status || error) && (
-        <div className={`status-bar ${error ? "err" : "ok"}`}>
-          {error || status}
-        </div>
-      )}
-
       <main className="app-main">
         <Tabs
           className="flex min-h-0 flex-1 flex-col"
@@ -146,10 +127,7 @@ export default function App() {
             className="app-scroll mt-2 min-h-0 flex-1 pt-0"
           >
             <SettingsPanel
-              onSaved={(msg) => {
-                setError(null);
-                setStatus(msg);
-              }}
+              onSaved={(msg) => toast.success(msg)}
               onError={onError}
               onSettingsChanged={bump}
             />
