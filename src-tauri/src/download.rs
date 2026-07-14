@@ -1,6 +1,9 @@
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
+use std::time::Duration;
 
+use reqwest::blocking::Client;
 use rusqlite::Connection;
 
 use crate::db;
@@ -31,8 +34,20 @@ impl Quality {
     }
 }
 
+fn http_client() -> &'static Client {
+    static CLIENT: OnceLock<Client> = OnceLock::new();
+    CLIENT.get_or_init(|| {
+        Client::builder()
+            .user_agent("Mozilla/5.0 (Windows NT 10.0; Win64; x64) BingWallpaperPro/0.1")
+            .connect_timeout(Duration::from_secs(5))
+            .timeout(Duration::from_secs(25))
+            .pool_max_idle_per_host(4)
+            .build()
+            .expect("http client")
+    })
+}
+
 fn build_image_url(bing_url: &str, quality: Quality) -> String {
-    // Bing returns something like /th?id=OHR.xxx_1920x1080.jpg&rf=...
     let suffix = match quality {
         Quality::Uhd => bing_url.replace("_1920x1080", "_UHD"),
         Quality::P1080 => bing_url.replace("_UHD", "_1920x1080"),
@@ -56,13 +71,7 @@ fn filename(startdate: &str, quality: Quality) -> String {
 }
 
 fn download_bytes(url: &str) -> AppResult<Vec<u8>> {
-    let client = reqwest::blocking::Client::builder()
-        .user_agent("Mozilla/5.0 (Windows NT 10.0; Win64; x64) BingWallpaperPro/0.1")
-        .connect_timeout(std::time::Duration::from_secs(8))
-        .timeout(std::time::Duration::from_secs(45))
-        .pool_max_idle_per_host(2)
-        .build()?;
-    let resp = client.get(url).send()?;
+    let resp = http_client().get(url).send()?;
     if !resp.status().is_success() {
         return Err(AppError::msg(format!(
             "下载失败 HTTP {}: {url}",
@@ -72,8 +81,7 @@ fn download_bytes(url: &str) -> AppResult<Vec<u8>> {
     Ok(resp.bytes()?.to_vec())
 }
 
-/// Ensure local image exists for wallpaper_id + quality. Records path in SQLite.
-/// UHD may fall back to 1080P.
+/// 若文件已在本地/库中，返回 true 表示未真正下载。
 pub fn ensure_image(
     conn: &Connection,
     wallpaper_id: i64,
@@ -81,11 +89,11 @@ pub fn ensure_image(
     bing_url: &str,
     quality: Quality,
     save_dir: &Path,
-) -> AppResult<PathBuf> {
+) -> AppResult<(PathBuf, bool)> {
     if let Some(existing) = db::get_local_file(conn, wallpaper_id, quality.as_str())? {
         let path = PathBuf::from(&existing);
         if path.exists() {
-            return Ok(path);
+            return Ok((path, false));
         }
     }
 
@@ -101,17 +109,15 @@ pub fn ensure_image(
             &path.to_string_lossy(),
             size,
         )?;
-        return Ok(path);
+        return Ok((path, false));
     }
 
-    // 本地导入的条目可能没有 bing_url，只能使用已有文件
     if bing_url.trim().is_empty() {
-        // 尝试同日期其它质量文件
         for q in [Quality::Uhd, Quality::P1080, Quality::Thumb] {
             if let Some(p) = db::get_local_file(conn, wallpaper_id, q.as_str())? {
                 let pb = PathBuf::from(&p);
                 if pb.exists() {
-                    return Ok(pb);
+                    return Ok((pb, false));
                 }
             }
         }
@@ -131,10 +137,9 @@ pub fn ensure_image(
                 &path.to_string_lossy(),
                 bytes.len() as u64,
             )?;
-            Ok(path)
+            Ok((path, true))
         }
         Err(e) if quality == Quality::Uhd => {
-            // fallback to 1080P
             let _ = e;
             ensure_image(
                 conn,
@@ -147,4 +152,16 @@ pub fn ensure_image(
         }
         Err(e) => Err(e),
     }
+}
+
+/// 兼容旧调用：只关心路径
+pub fn ensure_image_path(
+    conn: &Connection,
+    wallpaper_id: i64,
+    startdate: &str,
+    bing_url: &str,
+    quality: Quality,
+    save_dir: &Path,
+) -> AppResult<PathBuf> {
+    ensure_image(conn, wallpaper_id, startdate, bing_url, quality, save_dir).map(|(p, _)| p)
 }
