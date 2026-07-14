@@ -13,7 +13,8 @@ pub fn fetch_archive(days: u32, mkt: &str) -> AppResult<Vec<BingImage>> {
 
     let client = reqwest::blocking::Client::builder()
         .user_agent("Mozilla/5.0 (Windows NT 10.0; Win64; x64) BingWallpaperPro/0.1")
-        .timeout(std::time::Duration::from_secs(15))
+        .connect_timeout(std::time::Duration::from_secs(6))
+        .timeout(std::time::Duration::from_secs(12))
         .build()?;
 
     let resp = client.get(&url).send()?.error_for_status()?;

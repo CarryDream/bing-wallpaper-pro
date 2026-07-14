@@ -82,6 +82,7 @@ export default function App() {
       );
     })();
 
+    // 后台静默同步：不阻塞首屏渲染；后端 boot 线程也会同步
     void (async () => {
       try {
         setSyncing(true);
@@ -93,6 +94,9 @@ export default function App() {
         setSyncing(false);
       }
     })();
+
+    // 立刻尝试读本地库，不等待网络
+    bump();
 
     return () => {
       unlistenSync?.();
