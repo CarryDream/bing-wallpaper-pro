@@ -29,6 +29,31 @@ npm run tauri dev
 npm run tauri build
 ```
 
+产物：
+
+- NSIS：`src-tauri/target/release/bundle/nsis/*-setup.exe`
+- MSI：`src-tauri/target/release/bundle/msi/*.msi`
+
+## GitHub Actions
+
+| Workflow | 触发 | 作用 |
+|----------|------|------|
+| **CI** (`.github/workflows/ci.yml`) | push / PR 到 `main`、`master` | 前端 typecheck + build；Linux/Windows `cargo check` + clippy；Windows release 二进制冒烟 |
+| **Release** (`.github/workflows/release.yml`) | 推送 `v*` tag，或手动 `workflow_dispatch` | 打 Windows NSIS/MSI，创建 **Draft Release** 并上传安装包 |
+
+发版示例：
+
+```bash
+# 1. 改版本（package.json / tauri.conf.json / Cargo.toml 可手动对齐）
+git tag v0.1.1
+git push origin v0.1.1
+
+# 2. 在 GitHub Actions 查看 Release workflow
+# 3. 打开 Draft Release，确认后 Publish
+```
+
+也可在 Actions 页手动运行 **Release**，填写 tag（如 `v0.1.1`）。
+
 ## Logo
 
 - 矢量源：`src/assets/logo.svg`
