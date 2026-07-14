@@ -12,7 +12,6 @@ import type { ApplyMode, WallpaperItem } from "../types";
 
 interface Props {
   refreshToken: number;
-  onApplied: (msg: string) => void;
   onError: (msg: string) => void;
 }
 
@@ -285,7 +284,7 @@ function Lightbox({
   );
 }
 
-export function HistoryPanel({ refreshToken, onApplied, onError }: Props) {
+export function HistoryPanel({ refreshToken, onError }: Props) {
   const [items, setItems] = useState<WallpaperItem[]>([]);
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(true);
@@ -340,9 +339,7 @@ export function HistoryPanel({ refreshToken, onApplied, onError }: Props) {
     try {
       const result = await setWallpaper(item.id, mode);
       toast.close(loadingId);
-      const msg = `已应用到${modeText}：${result.title}`;
-      toast.success(msg);
-      onApplied(msg);
+      toast.success(`已应用到${modeText}：${result.title}`);
     } catch (e) {
       toast.close(loadingId);
       onError(String(e));
