@@ -76,6 +76,11 @@ fn normalize_settings(mut next: AppSettings) -> AppSettings {
 
 /// 同步 Bing：写元数据 → 检查本地文件 → 缺失则下载并记路径 → 可选扫描本地目录
 /// `force_download`: 启动静默同步时强制补齐本地文件（忽略「同步时下载」开关）
+///
+/// 启动加速策略（force_download=true）：
+/// - 近 7 天：只补 **缩略图 + 1080P**（列表/预览够用）
+/// - **仅今日**：再补配置质量（UHD 可能很大）
+/// 设壁纸时仍会按需下载 UHD。
 pub fn sync_from_bing_inner(state: &AppState, force_download: bool) -> AppResult<SyncResult> {
     let images = bing::fetch_archive_max("zh-CN")?;
     let settings = state.settings.lock().clone();
@@ -87,44 +92,52 @@ pub fn sync_from_bing_inner(state: &AppState, force_download: bool) -> AppResult
     let mut local_imported = 0u32;
 
     let upserted = state.with_db(|conn| {
-        // 1) 元数据：库中没有则插入，有则更新
         let n = db::upsert_bing_images(conn, &images)?;
 
-        // 2) 本地文件：库/磁盘没有则下载
         if should_download {
-            for img in &images {
+            for (i, img) in images.iter().enumerate() {
                 let Some(id) = db::get_id_by_startdate(conn, &img.startdate)? else {
                     continue;
                 };
-                // 缩略图
-                if download::ensure_image(
+
+                // 缩略图：历史列表用，体积小
+                if let Ok((_, true)) = download::ensure_image(
                     conn,
                     id,
                     &img.startdate,
                     &img.url,
                     Quality::Thumb,
                     &save_dir,
-                )
-                .is_ok()
-                {
+                ) {
                     downloaded += 1;
                 }
-                // 配置质量
-                if download::ensure_image(conn, id, &img.startdate, &img.url, quality, &save_dir)
-                    .is_ok()
-                {
+
+                // 1080P：UI 预览用（远小于 UHD）
+                if let Ok((_, true)) = download::ensure_image(
+                    conn,
+                    id,
+                    &img.startdate,
+                    &img.url,
+                    Quality::P1080,
+                    &save_dir,
+                ) {
                     downloaded += 1;
                 }
-                // UHD 时额外缓存 1080P 供预览
-                if quality == Quality::Uhd {
-                    let _ = download::ensure_image(
+
+                // 启动静默：只有今天才拉配置质量（可能是 UHD）
+                // 手动同步（force=false 且开了 auto_download）：仍只对今天拉 UHD，避免再次拖很久
+                let is_today = i == 0;
+                if is_today && quality == Quality::Uhd {
+                    if let Ok((_, true)) = download::ensure_image(
                         conn,
                         id,
                         &img.startdate,
                         &img.url,
-                        Quality::P1080,
+                        Quality::Uhd,
                         &save_dir,
-                    );
+                    ) {
+                        downloaded += 1;
+                    }
                 }
             }
         }
@@ -228,7 +241,7 @@ pub async fn ensure_preview(
         st.with_db(|conn| {
             let item = db::get_wallpaper(conn, id, quality.as_str())?
                 .ok_or_else(|| AppError::msg("壁纸不存在"))?;
-            let path = download::ensure_image(
+            let path = download::ensure_image_path(
                 conn,
                 item.id,
                 &item.startdate,
@@ -257,7 +270,7 @@ pub async fn set_wallpaper(
         let (title, path) = st.with_db(|conn| {
             let item = db::get_wallpaper(conn, id, quality.as_str())?
                 .ok_or_else(|| AppError::msg("壁纸不存在"))?;
-            let path = download::ensure_image(
+            let path = download::ensure_image_path(
                 conn,
                 item.id,
                 &item.startdate,
@@ -335,7 +348,7 @@ pub fn check_update_silent_inner(state: &AppState) -> AppResult<Option<SetWallpa
     }
 
     let path = state.with_db(|conn| {
-        let p = download::ensure_image(
+        let p = download::ensure_image_path(
             conn,
             today.id,
             &today.startdate,
@@ -343,7 +356,7 @@ pub fn check_update_silent_inner(state: &AppState) -> AppResult<Option<SetWallpa
             quality,
             &save_dir,
         )?;
-        let _ = download::ensure_image(
+        let _ = download::ensure_image_path(
             conn,
             today.id,
             &today.startdate,
@@ -394,16 +407,14 @@ pub async fn prefetch_thumbs(
                 if item.bing_url.trim().is_empty() {
                     continue;
                 }
-                if download::ensure_image(
+                if let Ok((_, true)) = download::ensure_image(
                     conn,
                     item.id,
                     &item.startdate,
                     &item.bing_url,
                     Quality::Thumb,
                     &save_dir,
-                )
-                .is_ok()
-                {
+                ) {
                     n += 1;
                 }
             }
