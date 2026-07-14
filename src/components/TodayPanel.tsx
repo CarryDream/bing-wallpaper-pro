@@ -70,7 +70,7 @@ export function TodayPanel({ refreshToken, onApplied, onError }: Props) {
   if (!item) {
     return (
       <div className="panel-empty">
-        <span>暂无数据，点右上角「同步」</span>
+        <span>暂无数据，请稍候或检查网络</span>
       </div>
     );
   }
@@ -121,10 +121,6 @@ export function TodayPanel({ refreshToken, onApplied, onError }: Props) {
           </div>
         </div>
       </div>
-
-      <p className="px-0.5 text-[11px] text-slate-500">
-        关闭窗口将最小化到托盘，不会退出
-      </p>
     </div>
   );
 }
