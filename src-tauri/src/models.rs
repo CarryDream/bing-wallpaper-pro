@@ -23,7 +23,7 @@ impl Default for AppSettings {
             image_quality: "UHD".into(),
             default_mode: "both".into(),
             show_notifications: true,
-            download_history_days: 15,
+            download_history_days: 60,
         }
     }
 }

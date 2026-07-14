@@ -112,11 +112,14 @@ pub fn run() {
             });
 
             let handle_boot = app.handle().clone();
+            let state_boot = state.clone();
             thread::spawn(move || {
-                if let Ok(images) = bing::fetch_archive(7, "zh-CN") {
+                if let Ok(images) = bing::fetch_archive_max("zh-CN") {
                     if let Ok(path) = config::db_path() {
                         if let Ok(conn) = db::open_db(&path) {
                             let _ = db::upsert_bing_images(&conn, &images);
+                            let save = state_boot.settings.lock().save_directory.clone();
+                            let _ = db::import_local_directory(&conn, std::path::Path::new(&save));
                         }
                     }
                 }
