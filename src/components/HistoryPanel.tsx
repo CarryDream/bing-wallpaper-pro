@@ -1,4 +1,4 @@
-import { Button, Spinner } from "@heroui/react";
+import { Button, Spinner, toast } from "@heroui/react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   ensurePreview,
@@ -73,6 +73,7 @@ function Lightbox({
   index,
   open,
   busyId,
+  busyMode,
   onClose,
   onIndexChange,
   onApply,
@@ -82,6 +83,7 @@ function Lightbox({
   index: number;
   open: boolean;
   busyId: number | null;
+  busyMode: ApplyMode | null;
   onClose: () => void;
   onIndexChange: (i: number) => void;
   onApply: (item: WallpaperItem, mode: ApplyMode) => void;
@@ -236,28 +238,46 @@ function Lightbox({
           <Button
             size="sm"
             variant="secondary"
-            isPending={busyId === item.id}
+            isPending={busyId === item.id && busyMode === "left"}
+            isDisabled={busyId === item.id}
             onPress={() => onApply(item, "left")}
             className="h-8 bg-white/12 text-white hover:bg-white/20"
           >
-            左屏
+            {({ isPending }) => (
+              <>
+                {isPending ? <Spinner color="current" size="sm" /> : null}
+                {isPending ? "…" : "左屏"}
+              </>
+            )}
           </Button>
           <Button
             size="sm"
             variant="secondary"
-            isPending={busyId === item.id}
+            isPending={busyId === item.id && busyMode === "right"}
+            isDisabled={busyId === item.id}
             onPress={() => onApply(item, "right")}
             className="h-8 bg-white/12 text-white hover:bg-white/20"
           >
-            右屏
+            {({ isPending }) => (
+              <>
+                {isPending ? <Spinner color="current" size="sm" /> : null}
+                {isPending ? "…" : "右屏"}
+              </>
+            )}
           </Button>
           <Button
             size="sm"
-            isPending={busyId === item.id}
+            isPending={busyId === item.id && busyMode === "both"}
+            isDisabled={busyId === item.id}
             onPress={() => onApply(item, "both")}
             className="h-8"
           >
-            设为壁纸
+            {({ isPending }) => (
+              <>
+                {isPending ? <Spinner color="current" size="sm" /> : null}
+                {isPending ? "设置中…" : "设为壁纸"}
+              </>
+            )}
           </Button>
         </div>
       </div>
@@ -271,6 +291,7 @@ export function HistoryPanel({ refreshToken, onApplied, onError }: Props) {
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
   const [busyId, setBusyId] = useState<number | null>(null);
+  const [busyMode, setBusyMode] = useState<ApplyMode | null>(null);
 
   const [viewerOpen, setViewerOpen] = useState(false);
   const [viewerIndex, setViewerIndex] = useState(0);
@@ -307,16 +328,23 @@ export function HistoryPanel({ refreshToken, onApplied, onError }: Props) {
   };
 
   const apply = async (item: WallpaperItem, mode: ApplyMode) => {
+    if (busyId != null) return;
+    const modeText =
+      mode === "left" ? "左屏" : mode === "right" ? "右屏" : "全屏";
     setBusyId(item.id);
+    setBusyMode(mode);
     try {
-      const result = await setWallpaper(item.id, mode);
-      const modeText =
-        mode === "left" ? "左屏" : mode === "right" ? "右屏" : "全屏";
-      onApplied(`${modeText}：${result.title}`);
-    } catch (e) {
-      onError(String(e));
+      const result = await toast.promise(setWallpaper(item.id, mode), {
+        loading: `正在设置${modeText}…`,
+        success: (r) => `已应用到${modeText}：${r.title}`,
+        error: (e) => String(e),
+      });
+      onApplied(`已应用到${modeText}：${result.title}`);
+    } catch {
+      // toast.promise already shows error
     } finally {
       setBusyId(null);
+      setBusyMode(null);
     }
   };
 
@@ -372,28 +400,46 @@ export function HistoryPanel({ refreshToken, onApplied, onError }: Props) {
               <Button
                 size="sm"
                 variant="secondary"
-                isPending={busyId === item.id}
+                isPending={busyId === item.id && busyMode === "left"}
+                isDisabled={busyId === item.id}
                 onPress={() => apply(item, "left")}
                 className="h-7 min-w-0 px-2 text-[11px]"
               >
-                左
+                {({ isPending }) => (
+                  <>
+                    {isPending ? <Spinner color="current" size="sm" /> : null}
+                    {isPending ? "…" : "左"}
+                  </>
+                )}
               </Button>
               <Button
                 size="sm"
                 variant="secondary"
-                isPending={busyId === item.id}
+                isPending={busyId === item.id && busyMode === "right"}
+                isDisabled={busyId === item.id}
                 onPress={() => apply(item, "right")}
                 className="h-7 min-w-0 px-2 text-[11px]"
               >
-                右
+                {({ isPending }) => (
+                  <>
+                    {isPending ? <Spinner color="current" size="sm" /> : null}
+                    {isPending ? "…" : "右"}
+                  </>
+                )}
               </Button>
               <Button
                 size="sm"
-                isPending={busyId === item.id}
+                isPending={busyId === item.id && busyMode === "both"}
+                isDisabled={busyId === item.id}
                 onPress={() => apply(item, "both")}
                 className="h-7 min-w-0 px-2 text-[11px]"
               >
-                全
+                {({ isPending }) => (
+                  <>
+                    {isPending ? <Spinner color="current" size="sm" /> : null}
+                    {isPending ? "…" : "全"}
+                  </>
+                )}
               </Button>
             </div>
           </div>
@@ -424,6 +470,7 @@ export function HistoryPanel({ refreshToken, onApplied, onError }: Props) {
         index={viewerIndex}
         open={viewerOpen}
         busyId={busyId}
+        busyMode={busyMode}
         onClose={() => setViewerOpen(false)}
         onIndexChange={setViewerIndex}
         onApply={apply}

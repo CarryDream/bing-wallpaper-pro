@@ -1,4 +1,4 @@
-import { Button, Spinner } from "@heroui/react";
+import { Button, Spinner, toast } from "@heroui/react";
 import { useEffect, useState } from "react";
 import {
   ensurePreview,
@@ -30,7 +30,6 @@ export function TodayPanel({ refreshToken, onApplied, onError }: Props) {
         if (cancelled) return;
         setItem(today);
         if (today) {
-          // 预览用 1080P，避免启动时下载 UHD 卡住界面
           const path = await ensurePreview(today.id, "preview");
           if (!cancelled) setPreview(fileToSrc(path));
         }
@@ -46,13 +45,17 @@ export function TodayPanel({ refreshToken, onApplied, onError }: Props) {
   }, [refreshToken, onError]);
 
   const applyToday = async () => {
-    if (!item) return;
+    if (!item || applying) return;
     setApplying(true);
     try {
-      const result = await setWallpaper(item.id, "both");
-      onApplied(`已更新：${result.title}`);
-    } catch (e) {
-      onError(String(e));
+      const result = await toast.promise(setWallpaper(item.id, "both"), {
+        loading: "正在设置壁纸…",
+        success: (r) => `已设为壁纸：${r.title}`,
+        error: (e) => String(e),
+      });
+      onApplied(`已设为壁纸：${result.title}`);
+    } catch {
+      // error toast already shown by toast.promise
     } finally {
       setApplying(false);
     }
@@ -108,13 +111,14 @@ export function TodayPanel({ refreshToken, onApplied, onError }: Props) {
             <Button
               size="sm"
               isPending={applying}
+              isDisabled={applying}
               onPress={applyToday}
               className="h-8 shrink-0 px-3 text-[12px]"
             >
               {({ isPending }) => (
                 <>
                   {isPending ? <Spinner color="current" size="sm" /> : null}
-                  {isPending ? "应用中" : "设为壁纸"}
+                  {isPending ? "设置中…" : "设为壁纸"}
                 </>
               )}
             </Button>
