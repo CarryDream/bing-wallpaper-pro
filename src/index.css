@@ -82,36 +82,92 @@ body {
   color: #b91c1c;
 }
 
-/* 启动静默同步指示（右下角） */
+/* 右下角紧凑提示（同步 / 设壁纸共用风格） */
+.compact-toast-stack {
+  position: fixed;
+  right: 14px;
+  bottom: 14px;
+  z-index: 60;
+  display: flex;
+  flex-direction: column-reverse;
+  align-items: flex-end;
+  gap: 8px;
+  pointer-events: none;
+}
+
+.compact-toast,
+.silent-sync-badge {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  max-width: min(220px, calc(100vw - 28px));
+  padding: 7px 12px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.9);
+  color: #f8fafc;
+  font-size: 12px;
+  line-height: 1.25;
+  box-shadow: 0 8px 22px rgba(15, 23, 42, 0.28);
+  backdrop-filter: blur(10px);
+  animation: compact-toast-in 160ms ease-out;
+}
+
 .silent-sync-badge {
   position: fixed;
   right: 14px;
   bottom: 14px;
   z-index: 50;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 8px 12px;
-  border-radius: 999px;
-  background: rgba(15, 23, 42, 0.88);
-  color: #f8fafc;
-  font-size: 12px;
-  line-height: 1.2;
-  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.28);
-  backdrop-filter: blur(8px);
   pointer-events: none;
-  animation: silent-badge-in 180ms ease-out;
 }
 
-@keyframes silent-badge-in {
+.compact-toast--success {
+  background: rgba(16, 100, 62, 0.94);
+}
+
+.compact-toast--error {
+  background: rgba(153, 27, 27, 0.94);
+}
+
+.compact-toast--loading,
+.compact-toast--info,
+.silent-sync-badge {
+  background: rgba(15, 23, 42, 0.9);
+}
+
+.compact-toast-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 160px;
+}
+
+.compact-toast-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 14px;
+  height: 14px;
+  font-size: 11px;
+  font-weight: 700;
+  flex-shrink: 0;
+  opacity: 0.95;
+}
+
+@keyframes compact-toast-in {
   from {
     opacity: 0;
-    transform: translateY(8px);
+    transform: translateY(8px) scale(0.96);
   }
   to {
     opacity: 1;
-    transform: translateY(0);
+    transform: translateY(0) scale(1);
   }
+}
+
+/* 静默同步时，其它 toast 往上错开一点 */
+.silent-sync-badge + .compact-toast-stack,
+.app-shell:has(.silent-sync-badge) .compact-toast-stack {
+  bottom: 52px;
 }
 
 .panel-empty {

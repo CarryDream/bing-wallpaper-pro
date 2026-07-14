@@ -1,4 +1,4 @@
-import { Button, Spinner, toast } from "@heroui/react";
+import { Button, Spinner } from "@heroui/react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   ensurePreview,
@@ -9,6 +9,7 @@ import {
   setWallpaper,
 } from "../api";
 import type { ApplyMode, WallpaperItem } from "../types";
+import { useCompactToast } from "./CompactToast";
 
 interface Props {
   refreshToken: number;
@@ -285,6 +286,7 @@ function Lightbox({
 }
 
 export function HistoryPanel({ refreshToken, onError }: Props) {
+  const notify = useCompactToast();
   const [items, setItems] = useState<WallpaperItem[]>([]);
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(true);
@@ -332,16 +334,19 @@ export function HistoryPanel({ refreshToken, onError }: Props) {
       mode === "left" ? "左屏" : mode === "right" ? "右屏" : "全屏";
     setBusyId(item.id);
     setBusyMode(mode);
-    const loadingId = toast(`正在设置${modeText}…`, {
-      isLoading: true,
-      timeout: 0,
-    });
+    const loadingId = notify.loading(`设置${modeText}…`);
     try {
-      const result = await setWallpaper(item.id, mode);
-      toast.close(loadingId);
-      toast.success(`已应用到${modeText}：${result.title}`);
+      await setWallpaper(item.id, mode);
+      notify.close(loadingId);
+      notify.success(
+        mode === "left"
+          ? "已设为左屏"
+          : mode === "right"
+            ? "已设为右屏"
+            : "已设为全屏",
+      );
     } catch (e) {
-      toast.close(loadingId);
+      notify.close(loadingId);
       onError(String(e));
     } finally {
       setBusyId(null);

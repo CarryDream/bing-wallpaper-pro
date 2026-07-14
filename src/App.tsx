@@ -1,27 +1,32 @@
-import { Spinner, Tabs, toast } from "@heroui/react";
+import { Spinner, Tabs } from "@heroui/react";
 import { listen } from "@tauri-apps/api/event";
 import { useCallback, useEffect, useState } from "react";
+import { useCompactToast } from "./components/CompactToast";
 import { HistoryPanel } from "./components/HistoryPanel";
 import { SettingsPanel } from "./components/SettingsPanel";
 import { TodayPanel } from "./components/TodayPanel";
 import type { SetWallpaperResult } from "./types";
 
 export default function App() {
+  const notify = useCompactToast();
   const [tab, setTab] = useState("today");
   const [refreshToken, setRefreshToken] = useState(0);
-  /** 启动静默同步 / 后台拉取中 */
   const [silentLoading, setSilentLoading] = useState(true);
 
   const bump = useCallback(() => setRefreshToken((n) => n + 1), []);
 
-  const onError = useCallback((msg: string) => {
-    toast.danger(msg);
-  }, []);
+  const onError = useCallback(
+    (msg: string) => {
+      // 错误提示尽量短
+      const short = msg.length > 28 ? `${msg.slice(0, 28)}…` : msg;
+      notify.error(short);
+    },
+    [notify],
+  );
 
   useEffect(() => {
     let unlistenSync: (() => void) | undefined;
     let unlistenUpdate: (() => void) | undefined;
-    // 若已结束仍未收到事件，最长 90s 后收起指示器
     const safety = window.setTimeout(() => setSilentLoading(false), 90_000);
 
     (async () => {
@@ -32,14 +37,13 @@ export default function App() {
       });
       unlistenUpdate = await listen<SetWallpaperResult>(
         "wallpaper-updated",
-        (e) => {
-          toast.success(`自动更新：${e.payload.title}`);
+        () => {
+          notify.success("已自动更新");
           bump();
         },
       );
     })();
 
-    // 立刻读本地库
     bump();
 
     return () => {
@@ -47,7 +51,7 @@ export default function App() {
       unlistenSync?.();
       unlistenUpdate?.();
     };
-  }, [bump]);
+  }, [bump, notify]);
 
   return (
     <div className="app-shell">
@@ -92,7 +96,10 @@ export default function App() {
             className="app-scroll mt-2 min-h-0 flex-1 pt-0"
           >
             <SettingsPanel
-              onSaved={(msg) => toast.success(msg)}
+              onSaved={(msg) => {
+                const short = msg.length > 24 ? `${msg.slice(0, 24)}…` : msg;
+                notify.success(short);
+              }}
               onError={onError}
               onSettingsChanged={bump}
             />

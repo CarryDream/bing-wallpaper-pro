@@ -1,4 +1,4 @@
-import { Button, Spinner, toast } from "@heroui/react";
+import { Button, Spinner } from "@heroui/react";
 import { useEffect, useState } from "react";
 import {
   ensurePreview,
@@ -8,6 +8,7 @@ import {
   setWallpaper,
 } from "../api";
 import type { WallpaperItem } from "../types";
+import { useCompactToast } from "./CompactToast";
 
 interface Props {
   refreshToken: number;
@@ -15,6 +16,7 @@ interface Props {
 }
 
 export function TodayPanel({ refreshToken, onError }: Props) {
+  const notify = useCompactToast();
   const [item, setItem] = useState<WallpaperItem | null>(null);
   const [preview, setPreview] = useState<string>();
   const [loading, setLoading] = useState(true);
@@ -46,16 +48,13 @@ export function TodayPanel({ refreshToken, onError }: Props) {
   const applyToday = async () => {
     if (!item || applying) return;
     setApplying(true);
-    const loadingId = toast("正在设置壁纸…", {
-      isLoading: true,
-      timeout: 0,
-    });
+    const loadingId = notify.loading("设置中…");
     try {
-      const result = await setWallpaper(item.id, "both");
-      toast.close(loadingId);
-      toast.success(`已设为壁纸：${result.title}`);
+      await setWallpaper(item.id, "both");
+      notify.close(loadingId);
+      notify.success("已设为壁纸");
     } catch (e) {
-      toast.close(loadingId);
+      notify.close(loadingId);
       onError(String(e));
     } finally {
       setApplying(false);
