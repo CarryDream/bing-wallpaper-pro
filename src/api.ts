@@ -32,7 +32,7 @@ export async function getToday(): Promise<WallpaperItem | null> {
 
 export async function ensurePreview(
   id: number,
-  kind: "thumb" | "full" = "full",
+  kind: "thumb" | "preview" | "full" = "preview",
 ): Promise<string> {
   return invoke("ensure_preview", { id, kind });
 }

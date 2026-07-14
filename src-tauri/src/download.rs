@@ -58,7 +58,9 @@ fn filename(startdate: &str, quality: Quality) -> String {
 fn download_bytes(url: &str) -> AppResult<Vec<u8>> {
     let client = reqwest::blocking::Client::builder()
         .user_agent("Mozilla/5.0 (Windows NT 10.0; Win64; x64) BingWallpaperPro/0.1")
-        .timeout(std::time::Duration::from_secs(30))
+        .connect_timeout(std::time::Duration::from_secs(8))
+        .timeout(std::time::Duration::from_secs(45))
+        .pool_max_idle_per_host(2)
         .build()?;
     let resp = client.get(url).send()?;
     if !resp.status().is_success() {

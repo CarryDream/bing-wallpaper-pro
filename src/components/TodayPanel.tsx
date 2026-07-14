@@ -30,7 +30,8 @@ export function TodayPanel({ refreshToken, onApplied, onError }: Props) {
         if (cancelled) return;
         setItem(today);
         if (today) {
-          const path = await ensurePreview(today.id, "full");
+          // 预览用 1080P，避免启动时下载 UHD 卡住界面
+          const path = await ensurePreview(today.id, "preview");
           if (!cancelled) setPreview(fileToSrc(path));
         }
       } catch (e) {
