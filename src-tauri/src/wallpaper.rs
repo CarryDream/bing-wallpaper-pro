@@ -14,7 +14,7 @@ pub fn virtual_screen_size() -> (u32, u32) {
             let h = GetSystemMetrics(SM_CYVIRTUALSCREEN);
             let width = if w < 3000 { 5120 } else { w as u32 };
             let height = if h < 1000 { 1440 } else { h as u32 };
-            return (width, height);
+            (width, height)
         }
     }
     #[cfg(not(windows))]

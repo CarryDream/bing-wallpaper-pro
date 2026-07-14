@@ -409,10 +409,8 @@ pub fn cleanup_older_than(
             "#,
         )?;
         let rows = stmt.query_map(params![cutoff_yyyymmdd], |r| r.get::<_, String>(0))?;
-        for row in rows {
-            if let Ok(p) = row {
-                paths.push(p);
-            }
+        for p in rows.flatten() {
+            paths.push(p);
         }
     }
 

@@ -50,36 +50,23 @@ where
 }
 
 fn normalize_settings(mut next: AppSettings) -> AppSettings {
-    if next.auto_check_interval < 1 {
-        next.auto_check_interval = 1;
-    }
-    if next.auto_check_interval > 24 {
-        next.auto_check_interval = 24;
-    }
-    if next.download_history_days < 1 {
-        next.download_history_days = 1;
-    }
-    if next.download_history_days > 365 {
-        next.download_history_days = 365;
-    }
-    if next.cleanup_keep_days < 7 {
-        next.cleanup_keep_days = 7;
-    }
-    if next.cleanup_keep_days > 3650 {
-        next.cleanup_keep_days = 3650;
-    }
+    next.auto_check_interval = next.auto_check_interval.clamp(1, 24);
+    next.download_history_days = next.download_history_days.clamp(1, 365);
+    next.cleanup_keep_days = next.cleanup_keep_days.clamp(7, 3650);
     if next.image_quality != "UHD" && next.image_quality != "1080P" {
         next.image_quality = "UHD".into();
     }
     next
 }
 
-/// 同步 Bing：写元数据 → 检查本地文件 → 缺失则下载并记路径 → 可选扫描本地目录
-/// `force_download`: 启动静默同步时强制补齐本地文件（忽略「同步时下载」开关）
+/// 同步 Bing：写元数据 → 检查本地文件 → 缺失则下载并记路径 → 可选扫描本地目录。
 ///
-/// 启动加速策略（force_download=true）：
+/// `force_download`: 启动静默同步时强制补齐本地文件（忽略「同步时下载」开关）。
+///
+/// 启动加速策略（`force_download=true`）：
 /// - 近 7 天：只补 **缩略图 + 1080P**（列表/预览够用）
 /// - **仅今日**：再补配置质量（UHD 可能很大）
+///
 /// 设壁纸时仍会按需下载 UHD。
 pub fn sync_from_bing_inner(state: &AppState, force_download: bool) -> AppResult<SyncResult> {
     let images = bing::fetch_archive_max("zh-CN")?;
