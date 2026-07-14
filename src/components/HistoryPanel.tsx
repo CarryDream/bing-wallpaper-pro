@@ -164,7 +164,7 @@ export function HistoryPanel({ refreshToken, onApplied, onError }: Props) {
         <div>
           <h2 className="text-[13px] font-semibold text-slate-900">历史图库</h2>
           <p className="mt-0.5 text-[11px] text-slate-500">
-            点击缩略图查看大图 · Bing 单次约 7 天，本地可长期积累
+            点击查看大图 · 默认同步 Bing 并缓存到本地
           </p>
         </div>
         <span className="shrink-0 text-[11px] text-slate-500">
@@ -187,8 +187,12 @@ export function HistoryPanel({ refreshToken, onApplied, onError }: Props) {
               </div>
               <div className="mt-0.5 truncate text-[11px] text-slate-500">
                 {formatDate(item.startdate)}
+                {item.source === "local" ? " · 本地" : ""}
+                {item.fileSize
+                  ? ` · ${(item.fileSize / 1024 / 1024).toFixed(1)}MB`
+                  : ""}
                 {item.copyright
-                  ? ` · ${item.copyright.split("(")[0].trim().slice(0, 28)}`
+                  ? ` · ${item.copyright.split("(")[0].trim().slice(0, 20)}`
                   : ""}
               </div>
             </button>
