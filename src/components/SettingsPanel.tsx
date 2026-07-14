@@ -9,9 +9,15 @@ import {
 } from "@heroui/react";
 import { disable, enable, isEnabled } from "@tauri-apps/plugin-autostart";
 import { open } from "@tauri-apps/plugin-dialog";
-import { useEffect, useState } from "react";
-import { getSettings, saveSettings } from "../api";
-import type { AppSettings } from "../types";
+import { useCallback, useEffect, useState } from "react";
+import {
+  cleanupStorage,
+  formatBytes,
+  getSettings,
+  getStorageStats,
+  saveSettings,
+} from "../api";
+import type { AppSettings, StorageStats } from "../types";
 
 interface Props {
   onSaved: (msg: string) => void;
@@ -24,6 +30,16 @@ export function SettingsPanel({ onSaved, onError, onSettingsChanged }: Props) {
   const [autostart, setAutostart] = useState(false);
   const [saving, setSaving] = useState(false);
   const [loading, setLoading] = useState(true);
+  const [stats, setStats] = useState<StorageStats | null>(null);
+  const [cleaning, setCleaning] = useState(false);
+
+  const refreshStats = useCallback(async () => {
+    try {
+      setStats(await getStorageStats());
+    } catch {
+      // ignore
+    }
+  }, []);
 
   useEffect(() => {
     (async () => {
@@ -35,13 +51,14 @@ export function SettingsPanel({ onSaved, onError, onSettingsChanged }: Props) {
         } catch {
           setAutostart(false);
         }
+        await refreshStats();
       } catch (e) {
         onError(String(e));
       } finally {
         setLoading(false);
       }
     })();
-  }, [onError]);
+  }, [onError, refreshStats]);
 
   const browseDir = async () => {
     if (!settings) return;
@@ -78,8 +95,10 @@ export function SettingsPanel({ onSaved, onError, onSettingsChanged }: Props) {
       setSettings(next);
       onSettingsChanged();
       onSaved(
-        `已保存 · ${next.imageQuality} · ${next.autoCheckInterval}h · ${next.downloadHistoryDays}天`,
+        `已保存 · ${next.imageQuality} · 保留 ${next.cleanupKeepDays} 天` +
+          (next.showLocalDirectory ? " · 含本地目录" : ""),
       );
+      await refreshStats();
     } catch (e) {
       onError(String(e));
     } finally {
@@ -95,8 +114,35 @@ export function SettingsPanel({ onSaved, onError, onSettingsChanged }: Props) {
       imageQuality: "UHD",
       defaultMode: "both",
       showNotifications: true,
-      downloadHistoryDays: 15,
+      downloadHistoryDays: 60,
+      showLocalDirectory: false,
+      autoDownloadOnSync: true,
+      cleanupKeepDays: 60,
     });
+  };
+
+  const onCleanup = async () => {
+    if (!settings) return;
+    const days = settings.cleanupKeepDays;
+    const ok = window.confirm(
+      `将删除 ${days} 天前的壁纸记录与本地文件（不可恢复）。\n确定清理？`,
+    );
+    if (!ok) return;
+    setCleaning(true);
+    try {
+      // 先保存当前设置，确保 keep days 生效
+      await saveSettings(settings);
+      const r = await cleanupStorage(days);
+      await refreshStats();
+      onSettingsChanged();
+      onSaved(
+        `清理完成 · 删记录 ${r.deletedRecords} · 删文件 ${r.deletedFiles} · 释放 ${formatBytes(r.freedBytes)}`,
+      );
+    } catch (e) {
+      onError(String(e));
+    } finally {
+      setCleaning(false);
+    }
   };
 
   if (loading || !settings) {
@@ -153,7 +199,7 @@ export function SettingsPanel({ onSaved, onError, onSettingsChanged }: Props) {
         <div className="settings-row items-start">
           <div className="settings-label pt-1">
             <strong>图片质量</strong>
-            <span>UHD 失败会自动降到 1080P</span>
+            <span>同步与设壁纸时下载</span>
           </div>
           <RadioGroup
             value={settings.imageQuality}
@@ -182,8 +228,50 @@ export function SettingsPanel({ onSaved, onError, onSettingsChanged }: Props) {
 
         <div className="settings-row">
           <div className="settings-label">
-            <strong>历史展示</strong>
-            <span>列表优先展示最近 N 条，可点加载更多</span>
+            <strong>同步时下载</strong>
+            <span>拉 Bing 后写入缩略图与完整图路径</span>
+          </div>
+          <Switch
+            size="sm"
+            isSelected={settings.autoDownloadOnSync}
+            onChange={(v) =>
+              setSettings({ ...settings, autoDownloadOnSync: v })
+            }
+            aria-label="同步时下载"
+          >
+            <Switch.Content>
+              <Switch.Control>
+                <Switch.Thumb />
+              </Switch.Control>
+            </Switch.Content>
+          </Switch>
+        </div>
+
+        <div className="settings-row">
+          <div className="settings-label">
+            <strong>显示本地目录</strong>
+            <span>扫描目录中无 Bing 元数据的旧文件并展示</span>
+          </div>
+          <Switch
+            size="sm"
+            isSelected={settings.showLocalDirectory}
+            onChange={(v) =>
+              setSettings({ ...settings, showLocalDirectory: v })
+            }
+            aria-label="显示本地目录"
+          >
+            <Switch.Content>
+              <Switch.Control>
+                <Switch.Thumb />
+              </Switch.Control>
+            </Switch.Content>
+          </Switch>
+        </div>
+
+        <div className="settings-row">
+          <div className="settings-label">
+            <strong>历史展示条数</strong>
+            <span>列表默认加载上限参考</span>
           </div>
           <Input
             type="number"
@@ -241,6 +329,71 @@ export function SettingsPanel({ onSaved, onError, onSettingsChanged }: Props) {
             </Switch>
             <Description className="!mt-0 text-[10px]">打包后更稳</Description>
           </div>
+        </div>
+      </div>
+
+      {/* 存储与清理 */}
+      <div className="overflow-hidden rounded-xl border border-black/5 bg-white px-3 shadow-sm">
+        <div className="settings-row">
+          <div className="settings-label">
+            <strong>存储占用</strong>
+            <span>
+              {stats
+                ? `${stats.wallpaperCount} 条 · ${stats.fileCount} 文件 · ${formatBytes(stats.totalBytes)}`
+                : "计算中…"}
+            </span>
+          </div>
+          <Button
+            size="sm"
+            variant="secondary"
+            onPress={() => void refreshStats()}
+            className="h-7 px-2.5 text-[12px]"
+          >
+            刷新
+          </Button>
+        </div>
+
+        <div className="settings-row">
+          <div className="settings-label">
+            <strong>清理保留天数</strong>
+            <span>删除更早的记录与文件（最少 7 天）</span>
+          </div>
+          <Input
+            type="number"
+            variant="secondary"
+            className="h-8 w-16 text-center text-[12px]"
+            value={String(settings.cleanupKeepDays)}
+            onChange={(e) =>
+              setSettings({
+                ...settings,
+                cleanupKeepDays: Math.max(
+                  7,
+                  Math.min(3650, Number(e.target.value) || 7),
+                ),
+              })
+            }
+          />
+        </div>
+
+        <div className="settings-row border-b-0">
+          <div className="settings-label">
+            <strong>清理旧文件</strong>
+            <span>防止壁纸目录无限增大</span>
+          </div>
+          <Button
+            size="sm"
+            variant="danger"
+            isPending={cleaning}
+            onPress={onCleanup}
+            className="h-7 px-2.5 text-[12px]"
+          >
+            {({ isPending }) => (
+              <>
+                {isPending ? <Spinner color="current" size="sm" /> : null}
+                {isPending ? "清理中" : "立即清理"}
+              </>
+            )}
+          </Button>
         </div>
       </div>
 

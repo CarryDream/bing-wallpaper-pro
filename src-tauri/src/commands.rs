@@ -1,6 +1,7 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
+use chrono::{Duration, Local};
 use parking_lot::Mutex;
 use tauri::State;
 
@@ -10,7 +11,10 @@ use crate::db;
 use crate::download::{self, Quality};
 use crate::error::{AppError, AppResult};
 use crate::image_ops;
-use crate::models::{AppSettings, HistoryPage, SetWallpaperResult, WallpaperItem};
+use crate::models::{
+    AppSettings, CleanupResult, HistoryPage, SetWallpaperResult, StorageStats, SyncResult,
+    WallpaperItem,
+};
 use crate::wallpaper;
 
 pub struct AppState {
@@ -35,7 +39,6 @@ impl AppState {
     }
 }
 
-/// Run blocking I/O off the UI/async runtime so the WebView stays responsive.
 async fn run_blocking<T, F>(f: F) -> AppResult<T>
 where
     T: Send + 'static,
@@ -44,6 +47,96 @@ where
     tauri::async_runtime::spawn_blocking(f)
         .await
         .map_err(|e| AppError::msg(format!("后台任务失败: {e}")))?
+}
+
+fn normalize_settings(mut next: AppSettings) -> AppSettings {
+    if next.auto_check_interval < 1 {
+        next.auto_check_interval = 1;
+    }
+    if next.auto_check_interval > 24 {
+        next.auto_check_interval = 24;
+    }
+    if next.download_history_days < 1 {
+        next.download_history_days = 1;
+    }
+    if next.download_history_days > 365 {
+        next.download_history_days = 365;
+    }
+    if next.cleanup_keep_days < 7 {
+        next.cleanup_keep_days = 7;
+    }
+    if next.cleanup_keep_days > 3650 {
+        next.cleanup_keep_days = 3650;
+    }
+    if next.image_quality != "UHD" && next.image_quality != "1080P" {
+        next.image_quality = "UHD".into();
+    }
+    next
+}
+
+/// 同步 Bing：写元数据 → 按配置下载文件并记路径 → 可选扫描本地目录
+pub fn sync_from_bing_inner(state: &AppState) -> AppResult<SyncResult> {
+    let images = bing::fetch_archive_max("zh-CN")?;
+    let settings = state.settings.lock().clone();
+    let save_dir = PathBuf::from(&settings.save_directory);
+    let quality = Quality::from_settings(&settings.image_quality);
+
+    let mut downloaded = 0u32;
+    let mut local_imported = 0u32;
+
+    let upserted = state.with_db(|conn| {
+        let n = db::upsert_bing_images(conn, &images)?;
+
+        if settings.auto_download_on_sync {
+            for img in &images {
+                let Some(id) = db::get_id_by_startdate(conn, &img.startdate)? else {
+                    continue;
+                };
+                // 缩略图：列表展示
+                if download::ensure_image(
+                    conn,
+                    id,
+                    &img.startdate,
+                    &img.url,
+                    Quality::Thumb,
+                    &save_dir,
+                )
+                .is_ok()
+                {
+                    downloaded += 1;
+                }
+                // 配置质量：完整文件路径入库
+                if download::ensure_image(conn, id, &img.startdate, &img.url, quality, &save_dir)
+                    .is_ok()
+                {
+                    downloaded += 1;
+                }
+                // 另存一份 1080P 便于预览（UHD 模式下）
+                if quality == Quality::Uhd {
+                    let _ = download::ensure_image(
+                        conn,
+                        id,
+                        &img.startdate,
+                        &img.url,
+                        Quality::P1080,
+                        &save_dir,
+                    );
+                }
+            }
+        }
+
+        if settings.show_local_directory {
+            local_imported = db::import_local_directory(conn, &save_dir)? as u32;
+        }
+
+        Ok(n as u32)
+    })?;
+
+    Ok(SyncResult {
+        upserted,
+        downloaded,
+        local_imported,
+    })
 }
 
 #[tauri::command]
@@ -58,22 +151,7 @@ pub async fn save_settings(
 ) -> AppResult<AppSettings> {
     let st = state.inner().clone();
     run_blocking(move || {
-        let mut next = settings;
-        if next.auto_check_interval < 1 {
-            next.auto_check_interval = 1;
-        }
-        if next.auto_check_interval > 24 {
-            next.auto_check_interval = 24;
-        }
-        if next.download_history_days < 1 {
-            next.download_history_days = 1;
-        }
-        if next.download_history_days > 365 {
-            next.download_history_days = 365;
-        }
-        if next.image_quality != "UHD" && next.image_quality != "1080P" {
-            next.image_quality = "UHD".into();
-        }
+        let next = normalize_settings(settings);
         config::save_settings(&next)?;
         *st.settings.lock() = next.clone();
         Ok(next)
@@ -82,22 +160,9 @@ pub async fn save_settings(
 }
 
 #[tauri::command]
-pub async fn sync_bing(state: State<'_, Arc<AppState>>) -> AppResult<u32> {
+pub async fn sync_bing(state: State<'_, Arc<AppState>>) -> AppResult<SyncResult> {
     let st = state.inner().clone();
-    run_blocking(move || {
-        // 尽量拉满 Bing 可公开获取的天数（约 7~8 天）
-        let images = bing::fetch_archive_max("zh-CN")?;
-        let settings = st.settings.lock().clone();
-        let save_dir = PathBuf::from(&settings.save_directory);
-        let n = st.with_db(|conn| {
-            let upserted = db::upsert_bing_images(conn, &images)?;
-            // 扫描本地目录，把旧缓存/迁移图补进图库
-            let _ = db::import_local_directory(conn, &save_dir);
-            Ok(upserted)
-        })?;
-        Ok(n as u32)
-    })
-    .await
+    run_blocking(move || sync_from_bing_inner(&st)).await
 }
 
 #[tauri::command]
@@ -110,18 +175,19 @@ pub async fn list_history(
     run_blocking(move || {
         let settings = st.settings.lock().clone();
         let quality = Quality::from_settings(&settings.image_quality).as_str();
-        // 默认按设置展示天数；前端可传更大 limit 做「加载更多」
-        // 下限 1，上限 500，避免一次拉爆
         let limit = limit
             .unwrap_or(settings.download_history_days.max(30))
             .clamp(1, 500);
         let offset = offset.unwrap_or(0);
+        let include_local = settings.show_local_directory;
+
         st.with_db(|conn| {
-            // 列表前顺带扫一次本地目录（很快，幂等）
-            let save_dir = PathBuf::from(&settings.save_directory);
-            let _ = db::import_local_directory(conn, &save_dir);
-            let total = db::count_wallpapers(conn)?;
-            let items = db::list_wallpapers(conn, limit, offset, quality)?;
+            if include_local {
+                let save_dir = PathBuf::from(&settings.save_directory);
+                let _ = db::import_local_directory(conn, &save_dir);
+            }
+            let total = db::count_wallpapers(conn, include_local)?;
+            let items = db::list_wallpapers(conn, limit, offset, quality, include_local)?;
             Ok(HistoryPage { items, total })
         })
     })
@@ -139,10 +205,6 @@ pub async fn get_today(state: State<'_, Arc<AppState>>) -> AppResult<Option<Wall
     .await
 }
 
-/// kind: "thumb" | "preview" | "full"
-/// - thumb: small list thumbnail
-/// - preview: 1080P for UI (fast)
-/// - full: configured quality (may be UHD)
 #[tauri::command]
 pub async fn ensure_preview(
     state: State<'_, Arc<AppState>>,
@@ -156,7 +218,6 @@ pub async fn ensure_preview(
         let quality = match kind.as_str() {
             "thumb" => Quality::Thumb,
             "full" => Quality::from_settings(&settings.image_quality),
-            // UI preview always prefers 1080P for speed
             _ => Quality::P1080,
         };
 
@@ -246,12 +307,16 @@ pub async fn set_wallpaper(
 }
 
 pub fn check_update_silent_inner(state: &AppState) -> AppResult<Option<SetWallpaperResult>> {
-    let settings = state.settings.lock().clone();
+    // 轻量同步：只拉今天 + 下载配置质量
     let images = bing::fetch_archive(1, "zh-CN")?;
-    state.with_db(|conn| db::upsert_bing_images(conn, &images))?;
-
-    let quality = Quality::from_settings(&settings.image_quality);
+    let settings = state.settings.lock().clone();
     let save_dir = PathBuf::from(&settings.save_directory);
+    let quality = Quality::from_settings(&settings.image_quality);
+
+    state.with_db(|conn| {
+        db::upsert_bing_images(conn, &images)?;
+        Ok(())
+    })?;
 
     let today = state.with_db(|conn| db::get_latest(conn, quality.as_str()))?;
     let Some(today) = today else {
@@ -266,14 +331,23 @@ pub fn check_update_silent_inner(state: &AppState) -> AppResult<Option<SetWallpa
     }
 
     let path = state.with_db(|conn| {
-        download::ensure_image(
+        let p = download::ensure_image(
             conn,
             today.id,
             &today.startdate,
             &today.bing_url,
             quality,
             &save_dir,
-        )
+        )?;
+        let _ = download::ensure_image(
+            conn,
+            today.id,
+            &today.startdate,
+            &today.bing_url,
+            Quality::Thumb,
+            &save_dir,
+        );
+        Ok(p)
     })?;
 
     *state.current_left.lock() = Some(path.clone());
@@ -297,7 +371,6 @@ pub async fn check_update_silent(
     run_blocking(move || check_update_silent_inner(&st)).await
 }
 
-/// Prefetch thumbs for recent items so history list loads faster.
 #[tauri::command]
 pub async fn prefetch_thumbs(
     state: State<'_, Arc<AppState>>,
@@ -308,11 +381,15 @@ pub async fn prefetch_thumbs(
         let settings = st.settings.lock().clone();
         let save_dir = PathBuf::from(&settings.save_directory);
         let limit = limit.unwrap_or(settings.download_history_days);
+        let include_local = settings.show_local_directory;
 
         st.with_db(|conn| {
-            let items = db::list_wallpapers(conn, limit, 0, "UHD")?;
+            let items = db::list_wallpapers(conn, limit, 0, "UHD", include_local)?;
             let mut n = 0u32;
             for item in items {
+                if item.bing_url.trim().is_empty() {
+                    continue;
+                }
                 if download::ensure_image(
                     conn,
                     item.id,
@@ -328,6 +405,39 @@ pub async fn prefetch_thumbs(
             }
             Ok(n)
         })
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn get_storage_stats(state: State<'_, Arc<AppState>>) -> AppResult<StorageStats> {
+    let st = state.inner().clone();
+    run_blocking(move || {
+        let settings = st.settings.lock().clone();
+        st.with_db(|conn| db::storage_stats(conn, &settings.save_directory))
+    })
+    .await
+}
+
+/// keep_days: 保留最近 N 天；None 则用设置里的 cleanup_keep_days
+#[tauri::command]
+pub async fn cleanup_storage(
+    state: State<'_, Arc<AppState>>,
+    keep_days: Option<u32>,
+) -> AppResult<CleanupResult> {
+    let st = state.inner().clone();
+    run_blocking(move || {
+        let settings = st.settings.lock().clone();
+        let days = keep_days.unwrap_or(settings.cleanup_keep_days).max(7);
+        let cutoff = (Local::now() - Duration::days(days as i64))
+            .format("%Y%m%d")
+            .to_string();
+        let save_dir = PathBuf::from(&settings.save_directory);
+
+        let mut result =
+            st.with_db(|conn| db::cleanup_older_than(conn, &cutoff, &save_dir))?;
+        result.kept_days = days;
+        Ok(result)
     })
     .await
 }

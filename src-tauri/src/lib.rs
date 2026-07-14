@@ -48,6 +48,8 @@ pub fn run() {
             commands::set_wallpaper,
             commands::check_update_silent,
             commands::prefetch_thumbs,
+            commands::get_storage_stats,
+            commands::cleanup_storage,
         ])
         .setup(move |app| {
             let show_i = MenuItem::with_id(app, "show", "显示主界面", true, None::<&str>)?;
@@ -114,14 +116,12 @@ pub fn run() {
             let handle_boot = app.handle().clone();
             let state_boot = state.clone();
             thread::spawn(move || {
-                if let Ok(images) = bing::fetch_archive_max("zh-CN") {
-                    if let Ok(path) = config::db_path() {
-                        if let Ok(conn) = db::open_db(&path) {
-                            let _ = db::upsert_bing_images(&conn, &images);
-                            let save = state_boot.settings.lock().save_directory.clone();
-                            let _ = db::import_local_directory(&conn, std::path::Path::new(&save));
-                        }
-                    }
+                match commands::sync_from_bing_inner(&state_boot) {
+                    Ok(r) => eprintln!(
+                        "启动同步完成: upserted={}, downloaded={}, local={}",
+                        r.upserted, r.downloaded, r.local_imported
+                    ),
+                    Err(e) => eprintln!("启动同步失败: {e}"),
                 }
                 let _ = handle_boot.emit("sync-done", ());
             });

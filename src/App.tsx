@@ -108,9 +108,12 @@ export default function App() {
     setSyncing(true);
     setError(null);
     try {
-      const n = await syncBing();
+      const r = await syncBing();
       bump();
-      setStatus(`已同步 ${n} 条`);
+      setStatus(
+        `已同步 ${r.upserted} 条 · 下载 ${r.downloaded} 个文件` +
+          (r.localImported > 0 ? ` · 本地 ${r.localImported}` : ""),
+      );
     } catch (e) {
       onError(String(e));
     } finally {
