@@ -1,5 +1,5 @@
-import { Button, Modal, Spinner } from "@heroui/react";
-import { useCallback, useEffect, useState } from "react";
+import { Button, Spinner } from "@heroui/react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   ensurePreview,
   fileToSrc,
@@ -68,6 +68,204 @@ function Thumb({
   );
 }
 
+function Lightbox({
+  items,
+  index,
+  open,
+  busyId,
+  onClose,
+  onIndexChange,
+  onApply,
+  onError,
+}: {
+  items: WallpaperItem[];
+  index: number;
+  open: boolean;
+  busyId: number | null;
+  onClose: () => void;
+  onIndexChange: (i: number) => void;
+  onApply: (item: WallpaperItem, mode: ApplyMode) => void;
+  onError: (msg: string) => void;
+}) {
+  const item = items[index] ?? null;
+  const [src, setSrc] = useState<string>();
+  const [loading, setLoading] = useState(false);
+  const cacheRef = useRef<Map<number, string>>(new Map());
+  const loadSeq = useRef(0);
+
+  const loadImage = useCallback(
+    async (target: WallpaperItem) => {
+      const cached = cacheRef.current.get(target.id);
+      if (cached) {
+        setSrc(cached);
+        setLoading(false);
+        return;
+      }
+      const seq = ++loadSeq.current;
+      setLoading(true);
+      setSrc(undefined);
+      try {
+        const path = await ensurePreview(target.id, "preview");
+        const url = fileToSrc(path);
+        if (url) cacheRef.current.set(target.id, url);
+        if (seq === loadSeq.current) setSrc(url);
+      } catch (e) {
+        if (seq === loadSeq.current) onError(String(e));
+      } finally {
+        if (seq === loadSeq.current) setLoading(false);
+      }
+    },
+    [onError],
+  );
+
+  useEffect(() => {
+    if (!open || !item) return;
+    void loadImage(item);
+  }, [open, item, loadImage]);
+
+  // Prefetch neighbors
+  useEffect(() => {
+    if (!open) return;
+    const neighbors = [items[index - 1], items[index + 1]].filter(Boolean) as WallpaperItem[];
+    for (const n of neighbors) {
+      if (cacheRef.current.has(n.id)) continue;
+      void ensurePreview(n.id, "preview")
+        .then((path) => {
+          const url = fileToSrc(path);
+          if (url) cacheRef.current.set(n.id, url);
+        })
+        .catch(() => {});
+    }
+  }, [open, index, items]);
+
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        onClose();
+      } else if (e.key === "ArrowLeft") {
+        e.preventDefault();
+        if (index > 0) onIndexChange(index - 1);
+      } else if (e.key === "ArrowRight") {
+        e.preventDefault();
+        if (index < items.length - 1) onIndexChange(index + 1);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [open, index, items.length, onClose, onIndexChange]);
+
+  if (!open || !item) return null;
+
+  const canPrev = index > 0;
+  const canNext = index < items.length - 1;
+
+  return (
+    <div
+      className="lightbox-root"
+      role="dialog"
+      aria-modal="true"
+      aria-label="壁纸预览"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+    >
+      <div className="lightbox-top">
+        <div className="lightbox-meta">
+          <h3>{item.title}</h3>
+          <p>
+            {formatDate(item.startdate)}
+            {item.source === "local" ? " · 本地" : " · Bing"}
+            {item.copyright
+              ? ` · ${item.copyright.split("(")[0].trim().slice(0, 42)}`
+              : ""}
+          </p>
+        </div>
+        <button
+          type="button"
+          className="lightbox-close"
+          aria-label="关闭"
+          onClick={onClose}
+        >
+          ×
+        </button>
+      </div>
+
+      <div className="lightbox-stage">
+        <button
+          type="button"
+          className="lightbox-nav prev"
+          disabled={!canPrev}
+          aria-label="上一张"
+          onClick={() => canPrev && onIndexChange(index - 1)}
+        >
+          ‹
+        </button>
+
+        {loading && (
+          <div className="absolute inset-0 z-10 flex items-center justify-center">
+            <Spinner color="current" className="text-white" />
+          </div>
+        )}
+
+        {src ? (
+          <img src={src} alt={item.title} />
+        ) : (
+          !loading && (
+            <span className="text-sm text-white/50">无法加载预览</span>
+          )
+        )}
+
+        <button
+          type="button"
+          className="lightbox-nav next"
+          disabled={!canNext}
+          aria-label="下一张"
+          onClick={() => canNext && onIndexChange(index + 1)}
+        >
+          ›
+        </button>
+      </div>
+
+      <div className="lightbox-bottom">
+        <span className="lightbox-counter">
+          {index + 1} / {items.length}
+        </span>
+        <div className="lightbox-actions">
+          <Button
+            size="sm"
+            variant="secondary"
+            isPending={busyId === item.id}
+            onPress={() => onApply(item, "left")}
+            className="h-8 bg-white/12 text-white hover:bg-white/20"
+          >
+            左屏
+          </Button>
+          <Button
+            size="sm"
+            variant="secondary"
+            isPending={busyId === item.id}
+            onPress={() => onApply(item, "right")}
+            className="h-8 bg-white/12 text-white hover:bg-white/20"
+          >
+            右屏
+          </Button>
+          <Button
+            size="sm"
+            isPending={busyId === item.id}
+            onPress={() => onApply(item, "both")}
+            className="h-8"
+          >
+            设为壁纸
+          </Button>
+        </div>
+      </div>
+      <div className="lightbox-hint">← → 切换 · Esc 关闭 · 点击两侧空白关闭</div>
+    </div>
+  );
+}
+
 export function HistoryPanel({ refreshToken, onApplied, onError }: Props) {
   const [items, setItems] = useState<WallpaperItem[]>([]);
   const [total, setTotal] = useState(0);
@@ -75,11 +273,8 @@ export function HistoryPanel({ refreshToken, onApplied, onError }: Props) {
   const [loadingMore, setLoadingMore] = useState(false);
   const [busyId, setBusyId] = useState<number | null>(null);
 
-  // lightbox
-  const [viewer, setViewer] = useState<WallpaperItem | null>(null);
   const [viewerOpen, setViewerOpen] = useState(false);
-  const [viewerSrc, setViewerSrc] = useState<string>();
-  const [viewerLoading, setViewerLoading] = useState(false);
+  const [viewerIndex, setViewerIndex] = useState(0);
 
   const load = useCallback(
     async (reset: boolean) => {
@@ -103,23 +298,13 @@ export function HistoryPanel({ refreshToken, onApplied, onError }: Props) {
 
   useEffect(() => {
     void load(true);
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- only refreshToken remounts list
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [refreshToken]);
 
-  const openViewer = async (item: WallpaperItem) => {
-    setViewer(item);
+  const openViewer = (item: WallpaperItem) => {
+    const idx = items.findIndex((x) => x.id === item.id);
+    setViewerIndex(idx >= 0 ? idx : 0);
     setViewerOpen(true);
-    setViewerSrc(undefined);
-    setViewerLoading(true);
-    try {
-      // 大图预览用 1080P，设壁纸仍可用 UHD
-      const path = await ensurePreview(item.id, "preview");
-      setViewerSrc(fileToSrc(path));
-    } catch (e) {
-      onError(String(e));
-    } finally {
-      setViewerLoading(false);
-    }
   };
 
   const apply = async (item: WallpaperItem, mode: ApplyMode) => {
@@ -150,7 +335,7 @@ export function HistoryPanel({ refreshToken, onApplied, onError }: Props) {
       <div className="panel-empty flex-col gap-1">
         <span>本地暂无历史</span>
         <span className="max-w-xs text-center text-[11px] text-slate-400">
-          Bing 接口通常只提供最近约 7 天。点「同步」后，每日运行会自动积累；也会扫描本地壁纸目录中的旧文件。
+          Bing 接口通常只提供最近约 7 天。点「同步」后，每日运行会自动积累。
         </span>
       </div>
     );
@@ -164,7 +349,7 @@ export function HistoryPanel({ refreshToken, onApplied, onError }: Props) {
         <div>
           <h2 className="text-[13px] font-semibold text-slate-900">历史图库</h2>
           <p className="mt-0.5 text-[11px] text-slate-500">
-            点击查看大图 · 默认同步 Bing 并缓存到本地
+            点击查看大图 · ← → 可切换
           </p>
         </div>
         <span className="shrink-0 text-[11px] text-slate-500">
@@ -239,88 +424,24 @@ export function HistoryPanel({ refreshToken, onApplied, onError }: Props) {
           {({ isPending }) => (
             <>
               {isPending ? <Spinner color="current" size="sm" /> : null}
-              {isPending ? "加载中…" : `加载更多（还有 ${total - items.length} 条）`}
+              {isPending
+                ? "加载中…"
+                : `加载更多（还有 ${total - items.length} 条）`}
             </>
           )}
         </Button>
       )}
 
-      {/* 大图查看 */}
-      <Modal.Backdrop
-        isOpen={viewerOpen}
-        onOpenChange={setViewerOpen}
-        variant="blur"
-      >
-        <Modal.Container size="cover" placement="center" scroll="inside">
-          <Modal.Dialog className="max-h-[92vh] w-full max-w-[920px] overflow-hidden p-0">
-            <Modal.CloseTrigger />
-            <Modal.Header className="px-4 pb-2 pt-3">
-              <Modal.Heading className="pr-8 text-[14px] leading-snug">
-                {viewer?.title ?? "壁纸预览"}
-              </Modal.Heading>
-              {viewer && (
-                <p className="mt-0.5 text-[11px] text-muted">
-                  {formatDate(viewer.startdate)}
-                  {viewer.copyright
-                    ? ` · ${viewer.copyright.split("(")[0].trim().slice(0, 48)}`
-                    : ""}
-                </p>
-              )}
-            </Modal.Header>
-            <Modal.Body className="px-3 pb-2 pt-0">
-              <div className="relative flex min-h-[220px] items-center justify-center overflow-hidden rounded-xl bg-slate-950">
-                {viewerLoading && (
-                  <div className="absolute inset-0 z-10 flex items-center justify-center bg-black/30">
-                    <Spinner color="current" className="text-white" />
-                  </div>
-                )}
-                {viewerSrc ? (
-                  <img
-                    src={viewerSrc}
-                    alt={viewer?.title ?? ""}
-                    className="max-h-[58vh] w-full object-contain"
-                  />
-                ) : (
-                  !viewerLoading && (
-                    <span className="text-sm text-white/60">无法加载预览</span>
-                  )
-                )}
-              </div>
-            </Modal.Body>
-            <Modal.Footer className="flex flex-wrap gap-2 px-4 pb-4">
-              <Button
-                size="sm"
-                variant="secondary"
-                isPending={busyId === viewer?.id}
-                onPress={() => viewer && apply(viewer, "left")}
-                className="h-8"
-              >
-                左屏
-              </Button>
-              <Button
-                size="sm"
-                variant="secondary"
-                isPending={busyId === viewer?.id}
-                onPress={() => viewer && apply(viewer, "right")}
-                className="h-8"
-              >
-                右屏
-              </Button>
-              <Button
-                size="sm"
-                isPending={busyId === viewer?.id}
-                onPress={() => viewer && apply(viewer, "both")}
-                className="h-8"
-              >
-                设为壁纸
-              </Button>
-              <Button size="sm" variant="tertiary" slot="close" className="h-8">
-                关闭
-              </Button>
-            </Modal.Footer>
-          </Modal.Dialog>
-        </Modal.Container>
-      </Modal.Backdrop>
+      <Lightbox
+        items={items}
+        index={viewerIndex}
+        open={viewerOpen}
+        busyId={busyId}
+        onClose={() => setViewerOpen(false)}
+        onIndexChange={setViewerIndex}
+        onApply={apply}
+        onError={onError}
+      />
     </div>
   );
 }
