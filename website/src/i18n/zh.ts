@@ -15,13 +15,13 @@ const zh: Translations = {
   },
   hero: {
     badge: "开源 · Windows · Rust + Tauri",
-    title: "把 Bing 每日壁纸,留在你的桌面",
+    titleLead: "把 Bing 每日壁纸",
+    titleMain: "留在你的桌面",
     subtitle:
-      "自动同步 Bing 壁纸元数据,SQLite 本地图库长期积累,一键设壁纸,双屏拼接,UHD 失败自动降级。",
+      "自动同步 Bing 壁纸元数据，SQLite 本地图库长期积累，一键设壁纸，双屏拼接，UHD 失败自动降级。",
     download: "下载 Windows 版",
     downloadFallback: "前往 Releases",
     viewGithub: "查看源码",
-    wallpaperCredit: "壁纸版权",
   },
   features: {
     title: "为桌面壁纸而生",

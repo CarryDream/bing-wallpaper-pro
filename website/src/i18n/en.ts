@@ -15,13 +15,13 @@ const en: Translations = {
   },
   hero: {
     badge: "Open Source · Windows · Rust + Tauri",
-    title: "Keep Bing daily wallpapers on your desktop",
+    titleLead: "Daily Bing wallpapers",
+    titleMain: "stay on your desktop",
     subtitle:
       "Sync Bing metadata automatically, accumulate a local SQLite gallery, set wallpapers in one click, span dual monitors, and fall back from UHD gracefully.",
     download: "Download for Windows",
     downloadFallback: "Go to Releases",
     viewGithub: "View Source",
-    wallpaperCredit: "Wallpaper credit",
   },
   features: {
     title: "Built for desktop wallpapers",
