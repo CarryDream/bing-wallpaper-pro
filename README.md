@@ -82,6 +82,7 @@ git commit -m "your message"
 ```
 bing-wallpaper-pro/
 ├── src/                 # React + HeroUI 前端
+├── website/             # 产品介绍页 (HeroUI v2, Cloudflare Pages)
 ├── src-tauri/src/       # Rust 后端
 │   ├── bing.rs          # Bing API
 │   ├── db.rs            # SQLite
@@ -91,3 +92,47 @@ bing-wallpaper-pro/
 │   └── commands.rs      # Tauri 命令
 └── package.json
 ```
+
+## 介绍页 (website/)
+
+独立 Vite 项目,用于产品官网介绍页,部署到 [Cloudflare Pages](https://pages.cloudflare.com/)。
+
+### 本地开发
+
+```bash
+cd website
+npm install
+npm run dev
+```
+
+### 拉取 Bing 壁纸素材
+
+构建前可更新页面背景与图库素材:
+
+```bash
+cd website
+npm run fetch-wallpapers
+```
+
+脚本会从 Bing API 下载 6 张 1080P 壁纸到 `website/public/wallpapers/`,并生成 `src/data/wallpapers.generated.json`。
+
+### 构建
+
+```bash
+cd website
+npm run build
+```
+
+产物输出到 `website/dist/`。
+
+### Cloudflare Pages 部署
+
+1. 在 Cloudflare Dashboard 创建 Pages 项目,连接 GitHub 仓库 [CarryDream/bing-wallpaper-pro](https://github.com/CarryDream/bing-wallpaper-pro)
+2. 构建设置:
+   - **Root directory**: `website`
+   - **Build command**: `npm run build`
+   - **Build output directory**: `dist`
+3. 推送 `master` 分支后自动部署
+
+壁纸素材已提交到仓库,日常部署无需额外运行 `fetch-wallpapers`。需要更新展示图时再本地运行脚本并提交变更。
+
