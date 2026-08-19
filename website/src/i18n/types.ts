@@ -22,12 +22,12 @@ export interface Translations {
   };
   hero: {
     badge: string;
-    title: string;
+    titleLead: string;
+    titleMain: string;
     subtitle: string;
     download: string;
     downloadFallback: string;
     viewGithub: string;
-    wallpaperCredit: string;
   };
   features: {
     title: string;

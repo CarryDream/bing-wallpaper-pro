@@ -6,7 +6,6 @@ import {
   Button,
 } from "@heroui/react";
 import { useEffect, useState } from "react";
-import DownloadButton from "./DownloadButton";
 import LangSwitch from "./LangSwitch";
 import ThemeSwitch from "./ThemeSwitch";
 import { GITHUB_REPO } from "../lib/github";
@@ -100,9 +99,6 @@ export default function Navbar() {
           >
             {t.nav.github}
           </Button>
-        </NavbarItem>
-        <NavbarItem>
-          <DownloadButton size="sm" showVersion={false} />
         </NavbarItem>
       </NavbarContent>
     </HeroNavbar>
